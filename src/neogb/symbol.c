@@ -494,7 +494,9 @@ static inline void find_multiplied_reducer(
         len_t *nr,
         hm_t **rows,
         ht_t *sht,
-        const md_t * const md
+        const md_t * const md,
+        const exp_t * const * const lead_evs,
+        const deg_t * const lead_degs
         )
 {
     len_t i, k;
@@ -510,22 +512,26 @@ static inline void find_multiplied_reducer(
     const hd_t hdm    = sht->hd[m];
     const len_t lml   = bs->lml;
     const sdm_t ns    = ~hdm.sdm;
+    const deg_t target_deg = hdm.deg;
 
     const sdm_t * const lms = bs->lm;
     const bl_t * const lmps = bs->lmps;
 
     exp_t etmp[bht->evl];
-    const hd_t * const hdb  = bht->hd;
-    exp_t * const * const evb = bht->ev;
+    const hd_t * const hdb = bht->hd;
 
     i = 0;
 start:
-    while (i < lml && lms[i] & ns) {
+    /* A leading monomial can divide m only if its divisor mask fits and
+     * its total degree is not larger than deg(m).  The degree test avoids
+     * many full exponent-vector comparisons below. */
+    while (i < lml && ((lms[i] & ns) || lead_degs[i] > target_deg)) {
         i++;
     }
     if (i < lml) {
         const hm_t *b = bs->hm[lmps[i]];
-        const exp_t * const f = evb[b[OFFSET]];
+        const hm_t lead = b[OFFSET];
+        const exp_t * const f = lead_evs[i];
         for (k=0; k < evl; ++k) {
             if (e[k] < f[k]) {
                 i++;
@@ -534,7 +540,7 @@ start:
             etmp[k] = (exp_t)(e[k]-f[k]);
         }
 
-        const hi_t h  = hdm.val - hdb[b[OFFSET]].val;
+        const hi_t h  = hdm.val - hdb[lead].val;
         rows[rr]  = multiplied_poly_to_matrix_row(sht, bht, h, etmp, b);
         /* track trace information ? */
         if (md->trace_level == LEARN_TRACER) {
@@ -570,6 +576,21 @@ static void symbolic_preprocessing(
     len_t nrr = mat->nc;
 
     ht_t *sht = md->ht;
+    ht_t *bht = bs->ht;
+
+    /* The list of leading monomials is fixed during this symbolic
+     * preprocessing pass, so cache their exponent vectors and degrees once
+     * instead of repeatedly chasing bs->hm/bs->lmps/bht->ev in each reducer
+     * lookup. */
+    const len_t lml = bs->lml;
+    const exp_t **lead_evs = (const exp_t **)malloc(
+            (uint64_t)lml * sizeof(exp_t *));
+    deg_t *lead_degs = (deg_t *)malloc((uint64_t)lml * sizeof(deg_t));
+    for (i = 0; i < lml; ++i) {
+        const hm_t lead_hash = bs->hm[bs->lmps[i]][OFFSET];
+        lead_evs[i] = bht->ev[lead_hash];
+        lead_degs[i] = bht->hd[lead_hash].deg;
+    }
 
     /* note that we have already counted the different lcms, i.e.
      * ncols until this step. moreover, we have also already marked
@@ -595,7 +616,8 @@ static void symbolic_preprocessing(
         if (!sht->hd[i].idx) {
             sht->hd[i].idx = 1;
             mat->nc++;
-            find_multiplied_reducer(bs, i, &nrr, mat->rr, sht, md);
+            find_multiplied_reducer(bs, i, &nrr, mat->rr, sht, md,
+                    lead_evs, lead_degs);
         }
     }
     for (; i < sht->eld; ++i) {
@@ -609,8 +631,11 @@ static void symbolic_preprocessing(
         }
         sht->hd[i].idx = 1;
         mat->nc++;
-        find_multiplied_reducer(bs, i, &nrr, mat->rr, sht, md);
+        find_multiplied_reducer(bs, i, &nrr, mat->rr, sht, md,
+                lead_evs, lead_degs);
     }
+    free(lead_degs);
+    free(lead_evs);
     /* realloc to real size */
     mat->rr   =   realloc(mat->rr, (unsigned long)nrr * sizeof(hm_t *));
     mat->nr   +=  nrr - onrr;

@@ -1,3 +1,6 @@
+The `thesis` branch contains two F4 symbolic preprocessing optimizations for small-scale AES polynomial systems over GF(2): cached leading monomial data and degree filtering in reducer lookup. These changes were made for the master's thesis "Comparative Evaluation of Open-Source Implementations of Gröbner Basis Computation Algorithms for Small-Scale AES Polynomial Systems over GF(2)" by Pavel Holý.
+
+The original README:
 # MSOLVE: Multivariate polynomial system solver 
 
 | **Documentation**                                                       |
